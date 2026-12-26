@@ -57,7 +57,7 @@
       flex: 1;
       display: flex;
       flex-direction: column;
-      gap: 16px;
+      gap: 14px;
     }
     .capture-grid {
       display: grid;
@@ -83,6 +83,7 @@
     .btn-primary { background: linear-gradient(135deg, #2563eb, #3b82f6); }
     .btn-secondary { background: var(--card); border: 1px solid var(--border); color: var(--text); }
     .btn-success { background: linear-gradient(135deg, #059669, #10b981); width: 100%; }
+    .btn-small { padding: 9px 12px; font-size: 13px; border-radius: 10px; }
 
     .status-box {
       background: var(--card);
@@ -91,12 +92,17 @@
       padding: 14px;
       font-size: 14px;
       display: none;
-      align-items: center;
-      gap: 12px;
+      flex-direction: column;
+      gap: 10px;
       line-height: 1.45;
     }
     .status-box.show { display: flex; }
     .status-box.error { border-color: var(--danger); color: #fecaca; }
+    .status-top {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
     .spinner {
       width: 22px;
       height: 22px;
@@ -107,6 +113,28 @@
       flex-shrink: 0;
     }
     @keyframes spin { to { transform: rotate(360deg); } }
+
+    .debug-box {
+      background: rgba(0,0,0,0.35);
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 10px;
+      padding: 10px;
+      font-size: 11px;
+      font-family: ui-monospace, SFMono-Regular, monospace;
+      color: #cbd5e1;
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-height: 150px;
+      overflow-y: auto;
+      display: none;
+    }
+    .debug-box.show { display: block; }
+    .retry-row {
+      display: none;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .retry-row.show { display: flex; }
 
     .stage {
       background: var(--card);
@@ -268,9 +296,11 @@
       padding: 20px;
       width: 100%;
       max-width: 420px;
+      max-height: 90dvh;
+      overflow-y: auto;
       display: flex;
       flex-direction: column;
-      gap: 14px;
+      gap: 13px;
     }
     .modal h2 { font-size: 17px; }
     .field { display: flex; flex-direction: column; gap: 6px; }
@@ -279,12 +309,24 @@
       background: var(--bg);
       border: 1px solid var(--border);
       color: var(--text);
-      padding: 11px 12px;
+      padding: 10px 12px;
       border-radius: 10px;
       font-size: 14px;
     }
     .modal-actions { display: flex; gap: 10px; margin-top: 4px; }
     .modal-actions .btn { flex: 1; padding: 12px; }
+    .test-result {
+      font-size: 12px;
+      padding: 9px 10px;
+      border-radius: 10px;
+      background: rgba(0,0,0,0.3);
+      border: 1px solid var(--border);
+      color: #cbd5e1;
+      display: none;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .test-result.show { display: block; }
     .hidden { display: none !important; }
   </style>
 </head>
@@ -293,7 +335,7 @@
   <header>
     <div>
       <h1>AI HD Camera</h1>
-      <span id="engineBadge">CodeFormer + Real-ESRGAN (₹0 Mode)</span>
+      <span id="engineBadge">sczhou/CodeFormer (₹0 Mode)</span>
     </div>
     <button class="icon-btn" id="openSettingsBtn">⚙️ सेटिंग्स</button>
   </header>
@@ -308,8 +350,14 @@
     </div>
 
     <div class="status-box" id="statusBox">
-      <div class="spinner" id="statusSpinner"></div>
-      <div id="statusText">तैयार है...</div>
+      <div class="status-top">
+        <div class="spinner" id="statusSpinner"></div>
+        <div id="statusText">तैयार है...</div>
+      </div>
+      <div class="retry-row" id="retryRow">
+        <button class="btn btn-primary btn-small" id="btnSwitchEngine">🔄 दूसरे AI सर्वर (GFPGAN) पर ट्राई करें</button>
+      </div>
+      <div class="debug-box" id="debugBox"></div>
     </div>
 
     <section class="stage" id="stage">
@@ -334,7 +382,7 @@
     </section>
 
     <div class="tip-card" id="tokenReminder">
-      <div><strong>पहली बार सेटअप (सिर्फ 1 बार):</strong> अपना Hugging Face Token (<code>hf_...</code>) यहाँ पेस्ट करके सेव करें। यह सिर्फ आपके फोन में सुरक्षित रहेगा।</div>
+      <div><strong>पहली बार सेटअप (सिर्फ 1 बार):</strong> अपना Hugging Face Token (<code>hf_...</code>) यहाँ पेस्ट करके सेव करें।</div>
       <div class="quick-token-row">
         <input type="password" id="quickTokenInput" placeholder="hf_xxxxxxxxxxxx" autocomplete="off" />
         <button id="quickSaveBtn">सेव करें</button>
@@ -345,6 +393,20 @@
   <div class="modal-bg" id="settingsModal">
     <div class="modal">
       <h2>⚙️ AI इंजन सेटिंग्स</h2>
+
+      <div class="field">
+        <label>AI सर्वर चुनें</label>
+        <select id="presetSpaceSelect">
+          <option value="sczhou/CodeFormer">CodeFormer (चेहरा + बैकग्राउंड HD)</option>
+          <option value="Xintao/GFPGAN">GFPGAN (तेज़ फेस HD बैकअप)</option>
+          <option value="custom">कस्टम Space ID लिखें...</option>
+        </select>
+      </div>
+
+      <div class="field" id="customSpaceWrap">
+        <label>Hugging Face Space ID</label>
+        <input type="text" id="spaceIdInput" value="sczhou/CodeFormer" />
+      </div>
 
       <div class="field">
         <label>Hugging Face Read Token (hf_...)</label>
@@ -358,17 +420,23 @@
       </div>
 
       <div class="field">
-        <label>AI Upscale क्वालिटी</label>
-        <select id="upscaleInput">
-          <option value="2" selected>2x HD (सबसे तेज़ और बेस्ट)</option>
-          <option value="3">3x Ultra HD (थोड़ा ज़्यादा समय)</option>
+        <label>इनपुट फोटो साइज़ (फ्री सर्वर स्टेबिलिटी)</label>
+        <select id="maxSideInput">
+          <option value="800" selected>800px (2x = 1600px HD — सबसे स्टेबल)</option>
+          <option value="1024">1024px (2x = 2048px — ज़्यादा समय)</option>
         </select>
       </div>
 
       <div class="field">
-        <label>Hugging Face Space ID</label>
-        <input type="text" id="spaceIdInput" value="sczhou/CodeFormer" />
+        <label>AI Upscale क्वालिटी</label>
+        <select id="upscaleInput">
+          <option value="2" selected>2x HD (सबसे तेज़ और बेस्ट)</option>
+          <option value="1">1x (सिर्फ चेहरा शार्प, बहुत तेज़)</option>
+        </select>
       </div>
+
+      <button class="btn btn-secondary btn-small" id="btnTestServer">🔍 सर्वर कनेक्शन टेस्ट करें</button>
+      <div class="test-result" id="testResult"></div>
 
       <div class="modal-actions">
         <button class="btn btn-secondary" id="closeSettingsBtn">बंद करें</button>
@@ -387,6 +455,11 @@
     const statusBox = document.getElementById("statusBox");
     const statusSpinner = document.getElementById("statusSpinner");
     const statusText = document.getElementById("statusText");
+    const debugBox = document.getElementById("debugBox");
+    const retryRow = document.getElementById("retryRow");
+    const btnSwitchEngine = document.getElementById("btnSwitchEngine");
+    const engineBadge = document.getElementById("engineBadge");
+
     const stage = document.getElementById("stage");
     const imgBefore = document.getElementById("imgBefore");
     const imgAfter = document.getElementById("imgAfter");
@@ -400,19 +473,25 @@
     const quickSaveBtn = document.getElementById("quickSaveBtn");
 
     const settingsModal = document.getElementById("settingsModal");
+    const presetSpaceSelect = document.getElementById("presetSpaceSelect");
+    const spaceIdInput = document.getElementById("spaceIdInput");
     const hfTokenInput = document.getElementById("hfTokenInput");
     const fidelityInput = document.getElementById("fidelityInput");
     const fidVal = document.getElementById("fidVal");
+    const maxSideInput = document.getElementById("maxSideInput");
     const upscaleInput = document.getElementById("upscaleInput");
-    const spaceIdInput = document.getElementById("spaceIdInput");
+    const btnTestServer = document.getElementById("btnTestServer");
+    const testResult = document.getElementById("testResult");
 
     let latestHdUrl = "";
+    let lastPickedFile = null;
 
     function getSettings() {
       return {
         token: localStorage.getItem("ai_cam_hf_token") || "",
         fidelity: parseFloat(localStorage.getItem("ai_cam_fidelity") || "0.7"),
         upscale: parseInt(localStorage.getItem("ai_cam_upscale") || "2", 10),
+        maxSide: parseInt(localStorage.getItem("ai_cam_maxside") || "800", 10),
         spaceId: localStorage.getItem("ai_cam_space") || "sczhou/CodeFormer"
       };
     }
@@ -423,10 +502,25 @@
       fidelityInput.value = s.fidelity;
       fidVal.textContent = s.fidelity.toFixed(2);
       upscaleInput.value = String(s.upscale);
+      maxSideInput.value = String(s.maxSide);
       spaceIdInput.value = s.spaceId;
+      engineBadge.textContent = `${s.spaceId} (₹0 Mode)`;
+      if (s.spaceId === "sczhou/CodeFormer" || s.spaceId === "Xintao/GFPGAN") {
+        presetSpaceSelect.value = s.spaceId;
+      } else {
+        presetSpaceSelect.value = "custom";
+      }
       tokenReminder.classList.toggle("hidden", Boolean(s.token));
+      const altName = s.spaceId === "sczhou/CodeFormer" ? "Xintao/GFPGAN" : "sczhou/CodeFormer";
+      btnSwitchEngine.textContent = `🔄 दूसरे AI सर्वर (${altName}) पर ट्राई करें`;
     }
     syncSettingsUI();
+
+    presetSpaceSelect.addEventListener("change", () => {
+      if (presetSpaceSelect.value !== "custom") {
+        spaceIdInput.value = presetSpaceSelect.value;
+      }
+    });
 
     quickSaveBtn.onclick = () => {
       const t = quickTokenInput.value.trim();
@@ -437,7 +531,7 @@
       localStorage.setItem("ai_cam_hf_token", t);
       quickTokenInput.value = "";
       syncSettingsUI();
-      showStatus("टोकन फोन में सुरक्षित सेव हो गया है! अब फोटो खींचें।", false, false);
+      showStatus("टोकन फोन में सेव हो गया है! अब फोटो खींचें।", false, false);
     };
 
     fidelityInput.addEventListener("input", () => {
@@ -446,6 +540,7 @@
 
     document.getElementById("openSettingsBtn").onclick = () => {
       syncSettingsUI();
+      testResult.classList.remove("show");
       settingsModal.classList.add("show");
     };
     document.getElementById("closeSettingsBtn").onclick = () => settingsModal.classList.remove("show");
@@ -453,6 +548,7 @@
       localStorage.setItem("ai_cam_hf_token", hfTokenInput.value.trim());
       localStorage.setItem("ai_cam_fidelity", fidelityInput.value);
       localStorage.setItem("ai_cam_upscale", upscaleInput.value);
+      localStorage.setItem("ai_cam_maxside", maxSideInput.value);
       localStorage.setItem("ai_cam_space", spaceIdInput.value.trim() || "sczhou/CodeFormer");
       syncSettingsUI();
       settingsModal.classList.remove("show");
@@ -464,24 +560,59 @@
     cameraInput.onchange = (e) => handleFile(e.target.files[0]);
     galleryInput.onchange = (e) => handleFile(e.target.files[0]);
 
+    btnSwitchEngine.onclick = () => {
+      const s = getSettings();
+      const nextSpace = s.spaceId === "sczhou/CodeFormer" ? "Xintao/GFPGAN" : "sczhou/CodeFormer";
+      localStorage.setItem("ai_cam_space", nextSpace);
+      syncSettingsUI();
+      if (lastPickedFile) {
+        handleFile(lastPickedFile);
+      } else {
+        showStatus(`सर्वर बदलकर ${nextSpace} कर दिया गया है। अब फोटो चुनें।`, false, false);
+      }
+    };
+
     function updateSlider(val) {
       imgBefore.style.clipPath = `inset(0 ${100 - val}% 0 0)`;
       divider.style.left = `${val}%`;
     }
     compareSlider.addEventListener("input", (e) => updateSlider(e.target.value));
-
     toneToggle.addEventListener("change", () => {
       imgAfter.classList.toggle("dslr-tone", toneToggle.checked);
     });
 
-    function showStatus(msg, loading = true, isError = false) {
+    function showStatus(msg, loading = true, isError = false, debugText = "") {
       statusBox.classList.add("show");
       statusBox.classList.toggle("error", isError);
       statusSpinner.style.display = loading ? "block" : "none";
       statusText.textContent = msg;
+      retryRow.classList.toggle("show", isError);
+      if (debugText) {
+        debugBox.textContent = debugText;
+        debugBox.classList.add("show");
+      } else {
+        debugBox.classList.remove("show");
+      }
     }
 
-    function prepareImage(file, maxSide = 1280) {
+    function formatErr(err) {
+      if (!err) return "Unknown error";
+      if (typeof err === "string") return err;
+      try {
+        const parts = [];
+        if (err.message) parts.push("msg: " + err.message);
+        if (err.title) parts.push("title: " + err.title);
+        if (err.stage) parts.push("stage: " + err.stage);
+        if (err.status) parts.push("status: " + err.status);
+        const raw = JSON.stringify(err);
+        if (raw && raw !== "{}") parts.push("raw: " + raw);
+        return parts.join(" | ") || String(err);
+      } catch (_) {
+        return String(err);
+      }
+    }
+
+    function prepareImage(file, maxSide = 800) {
       return new Promise((resolve, reject) => {
         const url = URL.createObjectURL(file);
         const img = new Image();
@@ -504,10 +635,7 @@
           ctx.drawImage(img, 0, 0, width, height);
           const previewUrl = canvas.toDataURL("image/jpeg", 0.92);
           canvas.toBlob(
-            (blob) => {
-              const readyFile = new File([blob], "photo.jpg", { type: "image/jpeg" });
-              resolve({ file: readyFile, previewUrl, width, height });
-            },
+            (blob) => resolve({ blob, previewUrl, width, height }),
             "image/jpeg",
             0.92
           );
@@ -520,10 +648,153 @@
       });
     }
 
+    async function connectSpace(spaceId, token) {
+      if (token) {
+        try {
+          return await Client.connect(spaceId, { hf_token: token, token: token });
+        } catch (e) {
+          const em = formatErr(e);
+          if (/401|403|unauthorized|invalid.*token/i.test(em)) {
+            return await Client.connect(spaceId);
+          }
+          throw e;
+        }
+      }
+      return await Client.connect(spaceId);
+    }
+
+    function findImageEndpoint(apiInfo) {
+      const isImageParam = (p) => {
+        const comp = String(p.component || "").toLowerCase();
+        const label = String(p.label || "").toLowerCase();
+        const pname = String(p.parameter_name || "").toLowerCase();
+        const ptype = String(typeof p.type === "string" ? p.type : (p.type?.type || "")).toLowerCase();
+        return comp.includes("image") || label.includes("input") || label.includes("image") || pname.includes("img") || pname.includes("image") || ptype.includes("filepath");
+      };
+
+      const named = apiInfo?.named_endpoints || {};
+      const namedKeys = Object.keys(named);
+      // Prefer /predict or /inference if it accepts an image
+      for (const preferred of ["/predict", "/inference", "/enhance", "/restore"]) {
+        if (named[preferred] && (named[preferred].parameters || []).some(isImageParam)) {
+          return { endpoint: preferred, info: named[preferred] };
+        }
+      }
+      for (const k of namedKeys) {
+        if ((named[k].parameters || []).some(isImageParam)) {
+          return { endpoint: k, info: named[k] };
+        }
+      }
+
+      const unnamed = apiInfo?.unnamed_endpoints || {};
+      for (const k of Object.keys(unnamed)) {
+        if ((unnamed[k].parameters || []).some(isImageParam)) {
+          return { endpoint: Number(k), info: unnamed[k] };
+        }
+      }
+
+      if (namedKeys.length > 0) {
+        return { endpoint: namedKeys[0], info: named[namedKeys[0]] };
+      }
+      return { endpoint: "/predict", info: null };
+    }
+
+    function buildSmartArgs(endpointInfo, blob, settings, bgEnhance = true) {
+      const params = endpointInfo?.parameters;
+      if (!Array.isArray(params) || params.length === 0) {
+        return [blob, bgEnhance, true, settings.upscale, settings.fidelity];
+      }
+
+      let imageAssigned = false;
+      return params.map((p) => {
+        const label = String(p.label || "").toLowerCase();
+        const pname = String(p.parameter_name || "").toLowerCase();
+        const comp = String(p.component || "").toLowerCase();
+        const ptype = String(typeof p.type === "string" ? p.type : (p.type?.type || "")).toLowerCase();
+        const key = `${label} ${pname}`;
+        const isBool = comp.includes("checkbox") || ptype === "boolean";
+
+        if (!imageAssigned && (comp.includes("image") || key.includes("image") || key.includes("img") || key.includes("input") || ptype.includes("filepath"))) {
+          imageAssigned = true;
+          return blob;
+        }
+        if (key.includes("fidelity") || key.includes("weight") || key.includes("codeformer")) {
+          return settings.fidelity;
+        }
+        if (key.includes("background") || key.includes("bg")) {
+          return isBool ? bgEnhance : (p.parameter_default ?? bgEnhance);
+        }
+        if (key.includes("face") || key.includes("align")) {
+          if (isBool) return true;
+        }
+        if (key.includes("upscal") || key.includes("rescal") || key.includes("scale")) {
+          return isBool ? true : settings.upscale;
+        }
+        if (p.parameter_has_default && p.parameter_default !== undefined) {
+          return p.parameter_default;
+        }
+        if (p.example_input !== undefined && p.example_input !== null) {
+          return p.example_input;
+        }
+        if (isBool) return true;
+        if (comp.includes("number") || comp.includes("slider") || ptype === "number") return settings.upscale;
+        return null;
+      });
+    }
+
+    function extractImageUrl(val) {
+      if (!val) return "";
+      if (typeof val === "string") {
+        if (val.startsWith("http") || val.startsWith("data:image")) return val;
+        return "";
+      }
+      if (Array.isArray(val)) {
+        // Check in reverse first if it looks like a [before, after] slider pair
+        for (let i = val.length - 1; i >= 0; i--) {
+          const found = extractImageUrl(val[i]);
+          if (found) return found;
+        }
+        return "";
+      }
+      if (typeof val === "object") {
+        if (typeof val.url === "string" && (val.url.startsWith("http") || val.url.startsWith("data:image"))) {
+          return val.url;
+        }
+        for (const k of Object.keys(val)) {
+          const found = extractImageUrl(val[k]);
+          if (found) return found;
+        }
+      }
+      return "";
+    }
+
+    // Test server button inside Settings
+    btnTestServer.onclick = async () => {
+      const sp = spaceIdInput.value.trim() || "sczhou/CodeFormer";
+      const tk = hfTokenInput.value.trim();
+      testResult.classList.add("show");
+      testResult.textContent = `⏳ ${sp} से जुड़ रहे हैं...`;
+      try {
+        const client = await connectSpace(sp, tk);
+        const apiInfo = await client.view_api();
+        const found = findImageEndpoint(apiInfo);
+        const pNames = (found.info?.parameters || []).map(p => `${p.label || p.parameter_name}(${p.component || p.type})`).join(", ");
+        testResult.textContent = `✅ सर्वर चालू है!
+Space: ${sp}
+Endpoint: ${found.endpoint}
+Params: ${pNames || "default"}`;
+      } catch (e) {
+        testResult.textContent = `❌ कनेक्शन फेल:
+${formatErr(e)}`;
+      }
+    };
+
     async function handleFile(file) {
       if (!file) return;
+      lastPickedFile = file;
       const settings = getSettings();
       const startTime = Date.now();
+      let debugLog = `Space: ${settings.spaceId}`;
 
       btnCamera.disabled = true;
       btnGallery.disabled = true;
@@ -532,36 +803,47 @@
 
       try {
         showStatus("1/3 — फोटो ऑप्टिमाइज़ हो रही है...", true);
-        const prepared = await prepareImage(file, 1280);
+        const prepared = await prepareImage(file, settings.maxSide);
         imgBefore.src = prepared.previewUrl;
+        debugLog += `
+Input: ${prepared.width}x${prepared.height} (${Math.round(prepared.blob.size/1024)}KB)`;
 
-        showStatus("2/3 — Hugging Face AI सर्वर से जुड़ रहे हैं...", true);
-        const connectOpts = settings.token
-          ? { hf_token: settings.token, token: settings.token }
-          : {};
-        const client = await Client.connect(settings.spaceId, connectOpts);
+        showStatus(`2/3 — ${settings.spaceId} से जुड़ रहे हैं...`, true);
+        const client = await connectSpace(settings.spaceId, settings.token);
 
-        let endpoint = "/predict";
+        let found = { endpoint: "/predict", info: null };
         try {
           const apiInfo = await client.view_api();
-          const named = Object.keys(apiInfo.named_endpoints || {});
-          if (named.length > 0 && !named.includes("/predict")) {
-            endpoint = named[0];
-          }
-        } catch (_) {}
+          found = findImageEndpoint(apiInfo);
+          const pList = (found.info?.parameters || []).map(p => p.label || p.parameter_name).join(", ");
+          debugLog += `
+Endpoint: ${found.endpoint} | Params: [${pList}]`;
+        } catch (apiErr) {
+          debugLog += `
+view_api skipped: ${formatErr(apiErr)}`;
+        }
 
-        showStatus("3/3 — AI चेहरे और बैकग्राउंड को HD बना रहा है (8–20 सेकंड)...", true);
-        const result = await client.predict(endpoint, [
-          prepared.file,
-          true,
-          true,
-          settings.upscale,
-          settings.fidelity
-        ]);
+        showStatus("3/3 — AI चेहरे और फोटो को HD बना रहा है (10–25 सेकंड)...", true);
+        let result;
+        try {
+          const args = buildSmartArgs(found.info, prepared.blob, settings, true);
+          result = await client.predict(found.endpoint, args);
+        } catch (firstErr) {
+          // Auto-retry once with lighter mode (Background Enhance OFF & 1x/smaller load)
+          debugLog += `
+Try 1 failed: ${formatErr(firstErr)}`;
+          showStatus("सर्वर पर लोड ज़्यादा था — हल्के HD मोड में दोबारा ट्राई कर रहे हैं...", true);
+          const lightSettings = { ...settings, upscale: 1 };
+          const retryArgs = buildSmartArgs(found.info, prepared.blob, lightSettings, false);
+          result = await client.predict(found.endpoint, retryArgs);
+        }
 
-        const out = result?.data?.[0];
-        const hdUrl = typeof out === "string" ? out : out?.url;
-        if (!hdUrl) throw new Error("सर्वर से HD फोटो वापस नहीं मिली।");
+        const hdUrl = extractImageUrl(result?.data);
+        if (!hdUrl) {
+          debugLog += `
+Data: ${JSON.stringify(result?.data).slice(0, 300)}`;
+          throw new Error("सर्वर से HD फोटो का लिंक नहीं मिला।");
+        }
 
         latestHdUrl = hdUrl;
         imgAfter.classList.toggle("dslr-tone", toneToggle.checked);
@@ -582,15 +864,17 @@
         showStatus(`तैयार! (${sec} सेकंड में HD हो गई) — स्लाइडर खींचकर फर्क देखें।`, false, false);
       } catch (err) {
         console.error(err);
-        let msg = err?.message || "कुछ गड़बड़ हुई।";
-        if (/quota|429|limit/i.test(msg)) {
-          msg = "फ्री GPU कोटा पूरा हो गया है। ⚙️ सेटिंग्स में अपना Hugging Face Token डालें या कुछ देर बाद कोशिश करें।";
-        } else if (/sleep|503|runtime|paused/i.test(msg)) {
-          msg = "फ्री AI सर्वर अभी स्लीप मोड में है या बिज़ी है। 30 सेकंड बाद दोबारा कोशिश करें।";
-        } else if (/401|unauthorized|token/i.test(msg)) {
-          msg = "टोकन अमान्य या एक्सपायर हो गया है। नया Read Token बनाकर सेटिंग्स में डालें।";
+        const fullErr = formatErr(err);
+        debugLog += `
+Error: ${fullErr}`;
+
+        let msg = "AI सर्वर से प्रोसेस नहीं हो सका। नीचे दूसरे सर्वर (GFPGAN) पर 1 क्लिक में ट्राई करें।";
+        if (/quota|429|limit|zerogpu/i.test(fullErr)) {
+          msg = "फ्री GPU कोटा अभी पूरा है। थोड़ी देर बाद या दूसरे सर्वर पर ट्राई करें।";
+        } else if (/sleep|503|runtime|paused|building/i.test(fullErr)) {
+          msg = "यह फ्री AI सर्वर अभी स्लीप मोड में है। नीचे दूसरे सर्वर पर ट्राई करें।";
         }
-        showStatus("एरर: " + msg, false, true);
+        showStatus("एरर: " + msg, false, true, debugLog);
       } finally {
         btnCamera.disabled = false;
         btnGallery.disabled = false;
